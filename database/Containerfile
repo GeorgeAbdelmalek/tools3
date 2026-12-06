@@ -1,0 +1,14 @@
+# Database: PostgreSQL with the SwiftShip schema loaded on first start.
+FROM docker.io/library/postgres:16-alpine
+
+# Non-secret settings. The password is NOT here: it is supplied at run time
+# as a Podman secret (POSTGRES_PASSWORD_FILE=/run/secrets/db_password).
+ENV POSTGRES_DB=swiftship \
+    POSTGRES_USER=swiftship
+
+# Every *.sql file in this folder runs once, when the data directory is empty.
+COPY init.sql /docker-entrypoint-initdb.d/01-schema.sql
+
+EXPOSE 5432
+
+CMD ["postgres", "-c", "timezone=UTC", "-c", "max_connections=50"]

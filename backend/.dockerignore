@@ -1,0 +1,8 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+app.db
+.env
+test_*.py
+*.md

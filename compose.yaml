@@ -1,0 +1,102 @@
+# SwiftShip - Phase 2 (Podman Compose)
+#
+# Before the first run create the two secrets (see PHASE2.md):
+#   printf '%s' 'YourStrongDbPassword' | podman secret create db_password -
+#   openssl rand -hex 32 | tr -d '\n'  | podman secret create jwt_secret -
+#
+# Run:  podman-compose up -d --build
+name: swiftship
+
+services:
+  # ---------------------------------------------------------------- database
+  db:
+    build:
+      context: ./database
+      dockerfile: Containerfile
+    image: docker.io/${DOCKERHUB_USER:-swiftship}/swiftship-db:${IMAGE_TAG:-1.0}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: swiftship
+      POSTGRES_USER: swiftship
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password   # password comes from a secret
+    secrets:
+      - db_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data                  # database files survive restarts
+    networks:
+      - swiftship-net
+    # No "ports:" on purpose: only the backend (same network) can reach the database.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U swiftship -d swiftship"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ----------------------------------------------------------------- backend
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Containerfile
+    image: docker.io/${DOCKERHUB_USER:-swiftship}/swiftship-backend:${IMAGE_TAG:-1.0}
+    restart: unless-stopped
+    environment:
+      DB_HOST: db                                        # container/service name of the database
+      DB_PORT: "5432"
+      DB_NAME: swiftship
+      DB_USER: swiftship
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      SECRET_KEY_FILE: /run/secrets/jwt_secret
+      COOKIE_SECURE: "false"                             # set to "true" behind HTTPS
+    secrets:
+      - db_password
+      - jwt_secret
+    volumes:
+      - backend_logs:/app/logs                           # application data (access logs)
+    networks:
+      - swiftship-net
+    ports:
+      - "5000:5000"
+    depends_on:
+      db:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/api/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ---------------------------------------------------------------- frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Containerfile
+    image: docker.io/${DOCKERHUB_USER:-swiftship}/swiftship-frontend:${IMAGE_TAG:-1.0}
+    restart: unless-stopped
+    networks:
+      - swiftship-net
+    ports:
+      - "8080:8080"
+    depends_on:
+      - backend
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  swiftship-net:
+
+volumes:
+  pgdata:
+  backend_logs:
+
+# Created beforehand with "podman secret create" - never written in this file.
+secrets:
+  db_password:
+    external: true
+  jwt_secret:
+    external: true

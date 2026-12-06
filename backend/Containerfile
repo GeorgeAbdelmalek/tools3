@@ -1,0 +1,27 @@
+# Backend: Flask API served by gunicorn
+FROM docker.io/library/python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# Run as an unprivileged user, never as root.
+RUN groupadd --system app \
+ && useradd --system --gid app --home-dir /app --shell /usr/sbin/nologin app
+
+WORKDIR /app
+
+# Dependencies first so this layer is cached until requirements.txt changes.
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+COPY --chown=app:app . .
+
+# Folder for the application logs (a volume is mounted here at run time).
+RUN mkdir -p /app/logs && chown app:app /app/logs
+
+USER app
+EXPOSE 5000
+
+ENTRYPOINT ["sh", "entrypoint.sh"]
